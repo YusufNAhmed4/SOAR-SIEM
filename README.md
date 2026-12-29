@@ -23,6 +23,215 @@ flowchart TD
     WEB --- JS
 ```
 
+
+## Virtual Machine Configuration
+
+So far, there are 2 VMS: the machine which controls pfSense (fw01-pfSense) and the machine simulating an Ubuntu server (web01-ubuntu). 
+
+### fw01-pfSense
+
+| Parameter | Configuration |
+|---|---|
+| Operating System | pfSense CE 2.9.2 |
+| RAM | 1024 MB |
+| Virtual Disk | 16 GB |
+| Hostname | fw01.enterprise.test |
+| Network Adapters | 3 |
+
+| Adapter | Attachment Type | Network | Purpose |
+|---|---|---|---|
+| Adapter 1 | NAT | VirtualBox NAT | WAN connectivity |
+| Adapter 2 | Host-only Adapter | VirtualBox Host-Only Ethernet Adapter #2 | Internal LAN and administration |
+| Adapter 3 | Internal Network | DMZ_NET | Isolated DMZ |
+
+### web01-ubuntu
+
+| Parameter | Configuration |
+|---|---|
+| Operating System | Ubuntu Server 24.04.5 LTS |
+| RAM | 1024 MB |
+| Virtual Disk | 20 GB |
+| Hostname | web01 |
+| Static IP | 10.10.20.10/24 |
+| Default Gateway | 10.10.20.1 |
+| DNS Server | 10.10.20.1 |
+| NTP Server | 10.10.20.1 |
+| Network Adapters | 1 |
+
+| Adapter | Attachment Type | Network | Purpose |
+|---|---|---|---|
+| Adapter 1 | Internal Network | DMZ_NET | Isolated application hosting |
+
+The Ubuntu server intentionally has no direct NAT or bridged network
+adapter. All traffic leaving its subnet must traverse pfSense.
+
+
+## pfSense Configuration
+
+### Interface Assignments
+
+| Interface | Network Port | IPv4 Address | Configuration |
+|---|---|---|---|
+| WAN | em0 | 10.0.2.15/24 | DHCP |
+| LAN | em1 | 10.10.10.1/24 | Static IPv4 |
+| DMZ | em2 | 10.10.20.1/24 | Static IPv4 |
+| VPN | tun_wg0 | 10.10.30.1/24 | Static IPv4 |
+
+The VPN interface is a logical WireGuard tunnel interface and does
+not require an additional VirtualBox network adapter.
+
+### Network Address Assignments
+
+| Device | Interface | IP Address |
+|---|---|---|
+| VirtualBox NAT Gateway | WAN | 10.0.2.2 |
+| pfSense | WAN | 10.0.2.15 |
+| pfSense | LAN | 10.10.10.1 |
+| Windows Administrator | LAN | 10.10.10.2 |
+| pfSense | DMZ | 10.10.20.1 |
+| Ubuntu Web Server | DMZ | 10.10.20.10 |
+| pfSense | VPN | 10.10.30.1 |
+| Windows Remote Employee | VPN | 10.10.30.2 |
+
+### Firewall Aliases
+
+| Alias | Type | Values |
+|---|---|---|
+| PRIVATE_NETWORKS | Network(s) | 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 |
+| WEB_PORTS | Port(s) | 80, 443 |
+
+### Firewall Rules
+
+pfSense uses stateful packet filtering. Ordinary interface rules
+are evaluated on incoming traffic using first-match semantics.
+Rules are listed below in their intended evaluation order.
+
+#### WAN Rules
+
+| # | Action | Protocol | Source | Destination | Port | Logging |
+|---|---|---|---|---|---|---|
+| 1 | Pass | UDP IPv4 | Any | WAN address | 51820 | Yes |
+| 2 | Implicit Deny | Any | Any | Any | Any | Yes |
+
+Additional WAN settings:
+
+- Block private networks: Disabled.
+- Block bogon networks: Disabled.
+- WAN operates behind VirtualBox NAT.
+- No port forwarding to the vulnerable web application.
+
+Private network blocking is disabled because the simulated WAN
+uses private IPv4 addresses.
+
+#### LAN Rules
+
+| # | Action | Protocol | Source | Destination | Port | Logging |
+|---|---|---|---|---|---|---|
+| 1 | Pass | TCP | LAN | LAN address | Management ports | Automatic anti-lockout |
+| 2 | Pass | TCP IPv4 | 10.10.10.2 | 10.10.20.10 | 22 | Yes |
+| 3 | Pass | TCP IPv4 | 10.10.10.2 | 10.10.20.10 | 3000 | Yes |
+| 4 | Block | Any IPv4 | LAN subnets | DMZ subnets | Any | Yes |
+| 5 | Pass | Any IPv4 | LAN subnets | Any | Any | Default |
+| 6 | Disabled | Any IPv6 | LAN subnets | Any | Any | N/A |
+| 7 | Implicit Deny | Any | Any | Any | Any | Yes |
+
+The LAN rules permit the designated administrator to access SSH
+and Juice Shop while restricting other LAN-to-DMZ connections.
+
+#### DMZ Rules
+
+| # | Action | Protocol | Source | Destination | Port | Logging |
+|---|---|---|---|---|---|---|
+| 1 | Block | Any IPv4 | DMZ subnets | LAN subnets | Any | Yes |
+| 2 | Pass | TCP/UDP IPv4 | DMZ subnets | DMZ address | 53 | Not verified |
+| 3 | Pass | UDP IPv4 | DMZ subnets | DMZ address | 123 | Not verified |
+| 4 | Block | Any IPv4 | DMZ subnets | This Firewall | Any | Yes |
+| 5 | Block | Any IPv4 | DMZ subnets | PRIVATE_NETWORKS | Any | Yes |
+| 6 | Disabled | TCP IPv4 | DMZ subnets | Any | WEB_PORTS | N/A |
+| 7 | Implicit Deny | Any | Any | Any | Any | Yes |
+
+The DMZ rules isolate the vulnerable application server from
+internal networks and the internet while permitting essential
+DNS and NTP services.
+
+The disabled outbound web traffic rule is retained for controlled
+maintenance, package updates, and Docker image downloads.
+
+#### VPN Rules
+
+| # | Action | Protocol | Source | Destination | Port | Logging |
+|---|---|---|---|---|---|---|
+| 1 | Pass | TCP IPv4 | 10.10.30.2 | 10.10.20.10 | 3000 | Yes |
+| 2 | Block | Any | Any | Any | Any | Yes |
+| 3 | Implicit Deny | Any | Any | Any | Any | Yes |
+
+The VPN rules enforce least-privilege remote employee access.
+VPN users can access Juice Shop but cannot access SSH,
+firewall management services, or other unauthorized destinations
+through the tunnel.
+
+### VirtualBox NAT Port Forwarding
+
+| Parameter | Value |
+|---|---|
+| Rule Name | WireGuard |
+| Protocol | UDP |
+| Host IP | 127.0.0.1 |
+| Host Port | 51820 |
+| Guest IP | 10.0.2.15 |
+| Guest Port | 51820 |
+
+Binding the forwarding rule to the loopback address prevents
+the VPN endpoint from being directly exposed to external networks.
+
+### WireGuard Configuration
+
+| Parameter | Value |
+|---|---|
+| Tunnel Interface | tun_wg0 |
+| Description | Enterprise Remote Access VPN |
+| Listen Port | UDP 51820 |
+| VPN Subnet | 10.10.30.0/24 |
+| Server Address | 10.10.30.1/24 |
+| Client Address | 10.10.30.2/32 |
+| Authentication | Public/private key pairs |
+| Pre-shared Key | None |
+| Server-side Peer Endpoint | Dynamic |
+| VPN Routing | Split tunnel |
+| Persistent Keepalive | 25 seconds |
+| Server-side Allowed IPs | 10.10.30.2/32 |
+
+#### Windows WireGuard Client Configuration (Sanitized)
+
+```ini
+[Interface]
+PrivateKey = <REDACTED>
+Address = 10.10.30.2/32
+
+[Peer]
+PublicKey = <PFSENSE_PUBLIC_KEY>
+AllowedIPs = 10.10.20.0/24, 10.10.30.0/24
+Endpoint = 127.0.0.1:51820
+PersistentKeepalive = 25
+```
+
+### Additional pfSense Services
+
+| Service | Configuration | Purpose |
+|---|---|---|
+| DNS Resolver | LAN and DMZ listening interfaces | Centralized DNS resolution |
+| DNS Resolver Outgoing Interface | WAN | External DNS resolution |
+| NTP | Available to DMZ | Centralized time synchronization |
+| Stateful Packet Filtering | Enabled | Connection-aware access control |
+| Outbound NAT | Automatic | Internet connectivity when permitted |
+| Firewall Logging | Enabled | Security event generation |
+| WireGuard | Enabled | Encrypted remote access |
+| Configuration Backups | Generated | Infrastructure recovery |
+
+Centralized time synchronization enables accurate event
+correlation during subsequent SIEM and incident response phases.
+
+
 There are three main security zones:
 
 - **LAN:** Internal network used for administrative access.
