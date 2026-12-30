@@ -291,6 +291,32 @@ There are three main security zones:
 - Remote VPN connectivity is simulated using VirtualBox NAT port forwarding.
 - The vulnerable web application is not publicly accessible.
 
+### Linux Audit Monitoring
+
+Deployed auditd on the Ubuntu DMZ web server (`web01`) and integrated Linux kernel audit telemetry with the centralized Wazuh SIEM.
+
+Persistent audit rules are stored in `/etc/audit/rules.d/50-web01-monitoring.rules`.
+
+| Audit Key | Monitored Activity |
+|---|---|
+| `user_exec` | Nonprivileged process execution by regular login users |
+| `privileged_exec` | Root-privileged process execution by regular login users |
+| `identity` | User and group configuration writes and attribute changes |
+| `privilege_config` | Sudoers configuration writes and attribute changes |
+| `ssh_config` | SSH server configuration writes and attribute changes |
+
+The Wazuh agent collects audit records from `/var/log/audit/audit.log` and forwards them to the SIEM through a restricted pfSense firewall rule over TCP port 1517.
+
+Validated capabilities:
+
+- Centralized privileged and nonprivileged process monitoring.
+- Sensitive file attribute-change auditing.
+- Security event decoding and normalization.
+- Built-in MITRE ATT&CK technique mapping.
+- NIST and ISO 27001 control mapping.
+- Threat hunting using DQL.
+- Separation of underlying security events from generated security findings.
+
 ## Project Progress
 
 - [x] Virtualized network infrastructure
