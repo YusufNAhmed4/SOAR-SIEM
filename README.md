@@ -316,6 +316,101 @@ Validated capabilities:
 - NIST and ISO 27001 control mapping.
 - Threat hunting using DQL.
 - Separation of underlying security events from generated security findings.
+### Docker Container Security Monitoring
+
+Implemented automated Docker runtime event collection
+on web01 to monitor container activity within the DMZ.
+
+- Created a persistent systemd service
+  (`docker-events.service`) to collect Docker Engine events.
+- Developed a Bash event collector using jq to transform
+  native Docker JSON events into the format expected by
+  the Wazuh 5.0 Docker decoder.
+- Configured the Wazuh agent to monitor
+  `/var/log/docker-events.json`.
+- Enabled the Docker integration in Wazuh Ruleset
+  Management.
+- Validated automated event collection, normalization,
+  forwarding, and indexing in the SIEM.
+
+#### Event Collector
+
+Location: `/usr/local/bin/docker-event-collector.sh`
+
+```bash
+#!/bin/bash
+
+set -euo pipefail
+
+/usr/bin/docker events --format '{{json .}}' |
+    /usr/bin/jq --unbuffered -c '{integration: "docker", docker: .}'
+```
+
+#### Systemd Service
+
+Location: `/etc/systemd/system/docker-events.service`
+
+```ini
+[Unit]
+Description=Docker Security Event Collector
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/docker-event-collector.sh
+Restart=always
+RestartSec=5
+StandardOutput=append:/var/log/docker-events.json
+StandardError=journal
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+#### Wazuh Agent Configuration
+
+```xml
+<localfile>
+  <log_format>json</log_format>
+  <location>/var/log/docker-events.json</location>
+</localfile>
+```
+
+#### Event Ingestion Pipeline
+
+```mermaid
+flowchart TD
+    A["Docker Engine"] --> B["Bash Event Collector"]
+    B --> C["jq JSON Transformation"]
+    C --> D["docker-events.json"]
+    D --> E["Wazuh Agent - web01"]
+    E --> F["pfSense - TCP 1517"]
+    F --> G["Wazuh Manager"]
+    G --> H["Docker Decoder"]
+    H --> I["Wazuh Indexer"]
+    I --> J["Wazuh Dashboard"]
+```
+
+#### Validation
+
+Generated container execution events using:
+
+```bash
+sudo docker exec juice-shop /nodejs/bin/node -e \
+'console.log("Docker ingestion validation")'
+```
+
+Successfully observed three corresponding events in
+Wazuh Discover using the following filters:
+
+- `event.dataset: docker.events`
+- `container.name: juice-shop`
+
+Normalized telemetry includes container names, container
+IDs, image hashes, image versions, event codes, timestamps,
+and originating agent information.
 
 ## Project Progress
 
