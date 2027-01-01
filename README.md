@@ -412,6 +412,26 @@ Normalized telemetry includes container names, container
 IDs, image hashes, image versions, event codes, timestamps,
 and originating agent information.
 
+### HTTP Application Monitoring
+
+- Configured native Wazuh Apache access-log collection
+  for OWASP Juice Shop running inside Docker.
+- Configured date-based log collection to accommodate
+  daily application log rotation.
+- Integrated the Wazuh apache-http integration and
+  Apache access-log decoder.
+- Validated end-to-end HTTP event collection,
+  forwarding, normalization, and SIEM indexing.
+- Enabled centralized threat hunting using structured
+  HTTP telemetry, including:
+  - Source IP addresses
+  - HTTP request methods
+  - Response status codes
+  - Requested URL paths
+  - Response body sizes
+  - User-agent information
+  - Event timestamps
+
 ## Project Progress
 
 - [x] Virtualized network infrastructure
