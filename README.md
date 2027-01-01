@@ -431,6 +431,56 @@ and originating agent information.
   - Response body sizes
   - User-agent information
   - Event timestamps
+- ### HTTP Application Security Monitoring
+
+Integrated OWASP Juice Shop HTTP access logs with
+Wazuh SIEM for centralized application-layer security
+monitoring and attack-pattern detection.
+
+#### Configuration
+
+- Application: OWASP Juice Shop (Docker)
+- Host: web01 (10.10.20.10)
+- Application port: TCP 3000
+- Log path: /opt/juice-shop/logs/access.log.%Y-%m-%d
+- Wazuh log format: apache
+- Wazuh integration: apache-http
+- Decoder: decoder/apache-access/0
+- Event dataset: apache-access
+
+#### Collected Telemetry
+
+- Source IP addresses
+- HTTP request methods
+- URL paths and query parameters
+- HTTP response status codes
+- Response body sizes
+- User-Agent strings
+- HTTP referrers
+- Event timestamps
+
+#### Detection Validation
+
+| Attack Pattern | Severity | Result |
+|---|---|---|
+| Source code enumeration | Medium | Passed |
+| Cross-site scripting (XSS) | High | Passed |
+| Reconnaissance tools | Medium | Passed |
+| SQL injection | High | Passed |
+| Path traversal | Medium | Passed |
+| Server-side template injection | High | Passed |
+
+All six attack-pattern detections were validated
+end-to-end using controlled HTTP requests against
+the isolated DMZ application.
+
+Native Wazuh detection rules were used without
+modification. Both normalized events and security
+findings were verified in the SIEM dashboard.
+
+These tests validate detection of suspicious request
+patterns, not successful exploitation or automated
+attack prevention.
 
 ## Project Progress
 
